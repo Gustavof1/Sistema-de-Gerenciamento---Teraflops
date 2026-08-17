@@ -1,0 +1,20 @@
+User-agent: *
+Allow: /
+
+# Área interna — não deve ser indexada
+Disallow: /login
+Disallow: /admin
+Disallow: /webmail
+Disallow: /api/
+
+# Bots de raspagem de conteúdo sem retorno de tráfego
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: MJ12bot
+Disallow: /
+
+Sitemap: https://teraflops.com.br/sitemap.xml

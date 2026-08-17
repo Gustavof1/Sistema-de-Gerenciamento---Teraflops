@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  TeraFlops — PHP 8.3 via Docker
+#
+#  Alternativa para quem não quer instalar PHP 8.3 na distribuição.
+#  Nada é instalado no host: o PHP vive dentro do contêiner.
+#
+#      ./dev build        constrói a imagem (rode uma vez)
+#      ./dev bootstrap    cria o app Laravel
+#      ./dev serve        sobe em http://localhost:8000/sistema
+#      ./dev artisan ...  php artisan
+#      ./dev composer ... composer
+#      ./dev sync         aplica mudanças de app-files/
+#      ./dev shell        bash dentro do contêiner
+#      ./dev reset        apaga o app e recomeça do zero
+#
+#  Onde o app é criado: ~/teraflops-admin (mude com TF_APP_DIR).
+#  Deve ficar no filesystem nativo do Linux, nunca em /mnt/c —
+#  bind mount para /mnt/c é lento a ponto de inviabilizar o painel.
+# =====================================================================
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+IMAGE="teraflops-dev"
+APP_DIR="${TF_APP_DIR:-$HOME/teraflops-admin}"
+APP_DIR="${APP_DIR/#\~/$HOME}"
+
+say()  { printf '\n\033[1;36m==> %s\033[0m\n' "$1"; }
+fail() { printf '\n\033[1;31mERRO: %s\033[0m\n' "$1"; exit 1; }
+
+command -v docker >/dev/null || fail "Docker não encontrado nesta distribuição."
+docker info >/dev/null 2>&1 || fail "O Docker está instalado mas o daemon não responde.
+  No WSL, verifique se o Docker Desktop está aberto com a integração
+  desta distribuição ligada, ou inicie o serviço: sudo service docker start"
+
+if [[ "$APP_DIR" == /mnt/* ]]; then
+  echo
+  echo "  AVISO: TF_APP_DIR aponta para $APP_DIR."
+  echo "  Bind mount em /mnt/c é lento demais para o Laravel. Prefira ~/teraflops-admin."
+  read -rp "  Continuar assim mesmo? (s/N) " go
+  [ "$go" = "s" ] || exit 1
+fi
+
+mkdir -p "$APP_DIR"
+
+# -u mantém os arquivos criados com o SEU usuário, e não root
+DOCKER_RUN=(docker run --rm -it
+  -u "$(id -u):$(id -g)"
+  -v "$APP_DIR:/app"
+  -v "$HERE:/admin"
+  -e HOME=/tmp
+  -e COMPOSER_HOME=/tmp/composer
+  -w /app
+  -p 8000:8000
+  "$IMAGE")
+
+imagem_existe() { docker image inspect "$IMAGE" >/dev/null 2>&1; }
+
+case "${1:-}" in
+  build)
+    say "Construindo a imagem $IMAGE"
+    docker build -t "$IMAGE" "$HERE/docker"
+    ;;
+
+  bootstrap)
+    imagem_existe || { say "Imagem ainda não existe — construindo"; docker build -t "$IMAGE" "$HERE/docker"; }
+    say "Criando o app Laravel em $APP_DIR"
+    # O bootstrap roda dentro do contêiner, escrevendo no volume.
+    "${DOCKER_RUN[@]}" bash -c 'APP_DIR=/app /admin/bootstrap.sh'
+    # O script gravou o caminho de dentro do contêiner; corrige para o host
+    echo "$APP_DIR" > "$HERE/.app-path"
+    echo "docker"   > "$HERE/.php-bin"
+    say "Pronto — suba com ./dev serve"
+    ;;
+
+  serve)
+    imagem_existe || fail "Rode ./dev build antes."
+    [ -f "$APP_DIR/artisan" ] || fail "App não encontrado. Rode ./dev bootstrap antes."
+    say "Servindo em http://localhost:8000/sistema  (Ctrl+C para parar)"
+    "${DOCKER_RUN[@]}" php artisan serve --host=0.0.0.0 --port=8000
+    ;;
+
+  artisan)
+    shift
+    "${DOCKER_RUN[@]}" php artisan "$@"
+    ;;
+
+  composer)
+    shift
+    "${DOCKER_RUN[@]}" composer "$@"
+    ;;
+
+  sync)
+    shift
+    say "Sincronizando app-files -> $APP_DIR"
+    for d in Models Filament Support Providers/Filament; do
+      [ -d "$HERE/app-files/app/$d" ] || continue
+      mkdir -p "$APP_DIR/app/$d"
+      rsync -a --delete "$HERE/app-files/app/$d/" "$APP_DIR/app/$d/"
+      echo "  app/$d"
+    done
+    rsync -a "$HERE/app-files/database/migrations/" "$APP_DIR/database/migrations/"
+    rsync -a "$HERE/app-files/database/seeders/"    "$APP_DIR/database/seeders/"
+
+    case "${1:-}" in
+      --fresh)   "${DOCKER_RUN[@]}" php artisan migrate:fresh --seed ;;
+      --migrate) "${DOCKER_RUN[@]}" php artisan migrate:fresh ;;
+      *)         "${DOCKER_RUN[@]}" php artisan migrate --no-interaction || true ;;
+    esac
+    "${DOCKER_RUN[@]}" php artisan optimize:clear
+    say "Pronto — recarregue a página"
+    ;;
+
+  shell)
+    "${DOCKER_RUN[@]}" bash
+    ;;
+
+  reset)
+    say "Isto apaga TUDO em $APP_DIR"
+    read -rp "  Confirma? (digite SIM) " ok
+    [ "$ok" = "SIM" ] || exit 1
+    # rm de dentro do contêiner: os arquivos do vendor/ pertencem ao
+    # usuário do contêiner e o host nem sempre consegue removê-los.
+    docker run --rm -v "$APP_DIR:/app" -w /app "$IMAGE" \
+      bash -c 'rm -rf /app/* /app/.[!.]* 2>/dev/null; true' || true
+    rm -f "$HERE/.app-path" "$HERE/.php-bin"
+    say "Limpo. Rode ./dev bootstrap"
+    ;;
+
+  *)
+    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'
+    exit 1
+    ;;
+esac

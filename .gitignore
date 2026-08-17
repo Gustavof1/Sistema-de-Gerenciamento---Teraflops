@@ -1,0 +1,69 @@
+# =====================================================================
+#  TeraFlops
+#  Regra de ouro: segredo, banco e dependência não entram no repositório.
+# =====================================================================
+
+# --- Segredos ---
+.env
+.env.*
+!.env.example
+admin/app/.env
+deploy/*.key
+deploy/*.pem
+**/relay-password
+
+# --- Banco de dados ---
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.db
+data/
+
+# --- App Laravel gerado (criado pelo bootstrap, nunca versionado) ---
+/admin/app/
+/admin/.app-path
+/admin/.php-bin
+
+# --- Dependências ---
+/admin/app/vendor/
+/admin/app/node_modules/
+node_modules/
+vendor/
+
+# --- Laravel gerado em tempo de execução ---
+/admin/app/storage/*.key
+/admin/app/storage/framework/cache/*
+/admin/app/storage/framework/sessions/*
+/admin/app/storage/framework/views/*
+/admin/app/storage/logs/*
+/admin/app/bootstrap/cache/*
+/admin/app/public/storage
+/admin/app/public/build/
+/admin/app/public/hot
+
+# --- Backups ---
+backups/
+*.bak
+*.bak.*
+*.tar.gz
+*.sql.gz
+
+# --- Sistema operacional ---
+.DS_Store
+Thumbs.db
+desktop.ini
+._*
+
+# --- Editores ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.phpunit.result.cache
+.phpunit.cache/
+
+# --- Imagens geradas a partir dos originais ---
+# (o deploy.sh recria os .webp; versione só o original)
+site/assets/img/*.webp
